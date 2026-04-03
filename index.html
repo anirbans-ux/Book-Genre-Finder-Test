@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>ISBN Genre Finder (ZXing)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <style>
+    body { font-family: Arial, sans-serif; margin: 20px; text-align: center; }
+    button { padding: 10px 20px; margin: 10px; font-size: 16px; }
+    #genreDisplay { margin-top: 20px; font-size: 24px; font-weight: bold; min-height: 40px; }
+    #history { margin-top: 30px; text-align: left; }
+    #scanner { width: 100%; max-width: 400px; margin: 20px auto; }
+    video { width: 100%; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    th, td { border: 1px solid #ccc; padding: 8px; text-align: center; }
+  </style>
+</head>
+<body>
+  <h1>ISBN Genre Finder (ZXing)</h1>
+  <button id="scanBtn">Scan ISBN</button>
+  <div id="scanner"><video id="video" autoplay></video></div>
+  <div id="genreDisplay">Genre will appear here</div>
+  <div id="history">
+    <h2>History</h2>
+    <table id="historyTable">
+      <thead><tr><th>ISBN</th><th>Genre</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <button id="exportBtn">Export CSV</button>
+  </div>
+
+  <!-- ZXing library -->
+  <script src="https://unpkg.com/@zxing/library@latest"></script>
+  <script>
+    const scanBtn = document.getElementById('scanBtn');
+    const genreDisplay = document.getElementById('genreDisplay');
+    const historyTable = document.getElementById('historyTable').querySelector('tbody');
+    const exportBtn = document.getElementById('exportBtn');
+    const videoElem = document.getElementById('video');
+    let history = [];
+
+    async function startScanner() {
+      const codeReader = new ZXing.BrowserBarcodeReader();
+      try {
+        const devices = await codeReader.listVideoInputDevices();
+        const selectedDeviceId = devices.length > 1 ? devices[1].deviceId : devices[0].deviceId;
+        codeReader.decodeFromVideoDevice(selectedDeviceId, videoElem, async (result, err) => {
+          if (result) {
+            const isbn = result.text;
+            codeReader.reset();
+            await fetchGenre(isbn);
+          }
+        });
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    async function fetchGenre(isbn) {
+      try {
+        const response = await fetch(`https://openlibrary.org/isbn/${isbn}.json`);
+        if (!response.ok) throw new Error("Book not found");
+        const data = await response.json();
+        let genre = "Genre not found";
+        if (data.subjects && data.subjects.length > 0) {
+          genre = data.subjects[0];
+        }
+        genreDisplay.textContent = genre;
+        addToHistory(isbn, genre);
+      } catch (e) {
+        genreDisplay.textContent = "Genre not found";
+        addToHistory(isbn, "Genre not found");
+      }
+    }
+
+    function addToHistory(isbn, genre) {
+      history.push({isbn, genre});
+      const row = document.createElement('tr');
+      row.innerHTML = `<td>${isbn}</td><td>${genre}</td>`;
+      historyTable.appendChild(row);
+    }
+
+    function exportCSV() {
+      let csv = "ISBN,Genre\n";
+      history.forEach(item => {
+        csv += `${item.isbn},${item.genre}\n`;
+      });
+      const blob = new Blob([csv], { type: 'text/csv' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = "history.csv";
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    scanBtn.addEventListener('click', startScanner);
+    exportBtn.addEventListener('click', exportCSV);
+  </script>
+</body>
+</html>
